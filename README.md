@@ -1,4 +1,12 @@
-# QuestLHSync
+# QuestLHSync-Linux
+
+> **This is a Linux-focused fork of [CreoleVR/QuestLHSync](https://github.com/CreoleVR/QuestLHSync).** It takes the
+> upstream Linux port (the `linux-support` branch) at upstream 1.28 and adds fixes that aren't upstream yet. Windows
+> users should use [upstream](https://github.com/CreoleVR/QuestLHSync); the headset parts (Quest Magisk module, Steam
+> Frame package) are unchanged here, so take those from
+> [upstream's releases](https://github.com/CreoleVR/QuestLHSync/releases). See
+> [What this fork changes](#what-this-fork-changes) and [Credits](#credits).
+
 
 Lighthouse trackers, controllers and base stations aligned to a Quest's or a
 Steam Frame's own tracking, with nothing mounted on the headset. The headset's
@@ -81,7 +89,9 @@ Each device has its own file in
 
 ### Linux
 
-Pick by what runs your VR:
+From a checkout of this fork, `./install-linux.sh steamvr` or `./install-linux.sh wivrn` builds and installs
+everything for your user (no root): see [What this fork changes](#what-this-fork-changes). Or pick an AppImage by
+what runs your VR:
 
 - **WiVRn or Monado:** run `QuestLHSync-wivrn.AppImage` from the
   [Releases](https://github.com/CreoleVR/QuestLHSync/releases). That is all you need on the PC: no installer, no
@@ -179,8 +189,9 @@ Both the loader and libmonado are found at runtime: libmonado from the active ru
 
 `./build.sh --wivrn` builds `out/questlhsync-xr` and packs it, SDL2 and a font into
 `out/QuestLHSync-wivrn.AppImage`. Start lighthouse devices before the headset connects (WiVRn discovers them
-once), start the app, then connect the headset: the app waits for it. The page's buttons pause the corrections and
-record a session. `--host IP` and `--headset SERIAL` as in the driver's settings; `--no-window` runs without the
+once), start the app, then connect the headset: the app waits for it. The page's buttons pause the corrections,
+record a session and force a recalibration. `qlhs-ctl` (`src/tools/qlhs_ctl.py`) shows the status and sends the same
+commands from a terminal, with or without the window. `--host IP` and `--headset SERIAL` as in the driver's settings; `--no-window` runs without the
 window; `--dump` lists the devices, their tracking origins and poses without solving. State and the log are in
 `~/.local/share/QuestLHSync` (`questlhsync-xr.log`). No base station averaging or gravity levelling yet.
 
@@ -249,6 +260,51 @@ it's in `out/`.
 `lhsyncd`'s core (`src/headset/lhsyncd.c`) is shared by both headsets; each adds
 its own side behind `src/headset/headset.h` (`magisk/src/quest.c`,
 `frame/src/frame.c`).
+
+## What this fork changes
+
+On top of upstream 1.28 and its Linux port:
+
+- **Worn trackers decide the alignment.** Acquisition rules out fits that put your worn or held lighthouse devices
+  far from your head, or turned against how they move with it. It fixes wrong locks 57-96° off with two base stations
+  in view (Steam Frame and Quest, SteamVR and WiVRn alike). By
+  [@InconsolableCellist](https://github.com/InconsolableCellist), from
+  [CreoleVR/QuestLHSync#48](https://github.com/CreoleVR/QuestLHSync/pull/48), where the replay results and thresholds
+  are documented.
+- **`qlhs-ctl`, the status and commands from a terminal** (`watch`, `state`, `pause`, `resume`, `record-on`,
+  `record-off`, `recalibrate`). By [@InconsolableCellist](https://github.com/InconsolableCellist), from their Linux
+  driver in [CreoleVR/QuestLHSync#65](https://github.com/CreoleVR/QuestLHSync/pull/65), adapted here to this port's
+  status files. It works with the SteamVR driver and with `questlhsync-xr`.
+- **questlhsync-xr (WiVRn/Monado) fixes:** Force recalibrate did nothing (the button's command wasn't handled), and
+  the app now publishes its status (`status-xr.shm`) and takes commands from `qlhs-ctl`.
+- **Builds:** rootless podman works (`--userns=keep-id`, by [@AgenB](https://github.com/AgenB) from
+  [#44](https://github.com/CreoleVR/QuestLHSync/pull/44)). Podman is used when docker is installed but its daemon
+  doesn't answer you; `QLHS_ENGINE` picks one.
+- **`install-linux.sh`**: builds from the checkout and installs for your user. `steamvr` installs the driver through
+  the installer AppImage (headless) and refuses while SteamVR is running rather than stopping it. `wivrn` installs
+  the AppImage, an app-menu entry and a `questlhsync-xr` user service (not enabled). `uninstall` undoes it and keeps
+  your data.
+- The SteamVR installer AppImage takes updates from **this fork's releases**, not upstream's, so an upstream Linux
+  package can't replace these changes.
+
+The data folder is the same as upstream's (`~/.local/share/QuestLHSync`), so moving between this fork and upstream
+keeps your alignment.
+
+## Credits
+
+QuestLHSync is by [@CreoleVR](https://github.com/CreoleVR). This fork is maintained by
+[@EroJasper](https://github.com/EroJasper) and builds on the work of:
+
+- [@NotZoeyDev](https://github.com/NotZoeyDev) (Zoey): Steam Frame support and the whole Linux port: the driver, the
+  dashboard app, the SteamVR installer AppImage and `questlhsync-xr` for WiVRn/Monado.
+- [@Cooper-VR](https://github.com/Cooper-VR): the Linux port brought up to 1.28
+  ([#94](https://github.com/CreoleVR/QuestLHSync/pull/94)), the base of this fork.
+- [@InconsolableCellist](https://github.com/InconsolableCellist): the worn-tracker alignment checks and `qlhs_ctl.py`
+  (above); upstream also has their multi-headset selection, Steam Frame dim dots and all-but-best scoring.
+- [@stearnsbq](https://github.com/stearnsbq): Galaxy XR support.
+- [@AgenB](https://github.com/AgenB): the rootless podman build fix.
+- Everyone else in the history: [@sw2719](https://github.com/sw2719), [@yaseen420](https://github.com/yaseen420),
+  and the other upstream contributors listed by `git shortlog -sn`.
 
 ## License
 
