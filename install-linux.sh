@@ -59,7 +59,7 @@ Name=QuestLHSync for WiVRn
 Comment=Lines lighthouse trackers up with the headset's own tracking, under WiVRn or Monado
 Exec=$LIB/QuestLHSync-wivrn.AppImage
 Icon=$LIB/questlhsync-wivrn.png
-Categories=Utility;Game;
+Categories=Utility;
 Terminal=false
 EOF
   cat > "$UNITS/questlhsync-xr.service" <<EOF
