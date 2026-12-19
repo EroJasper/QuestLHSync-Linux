@@ -11,6 +11,7 @@
 // holds a lock on another while it runs
 #define QLHS_SHM_FILE "status.shm"
 #define QLHS_OVERLAY_LOCK "overlay.lock"
+#define QLHS_XR_SHM_FILE "status-xr.shm"  // questlhsync-xr's (WiVRn/Monado), in the same layout
 #define QLHS_VERSION 2
 #define QLHS_RELEASE "1.28"  // magisk/build_module.py reads it
 

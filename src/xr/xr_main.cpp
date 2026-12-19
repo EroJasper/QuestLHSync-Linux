@@ -10,7 +10,9 @@
 //   questlhsync-xr [--host IP[,IP]] [--headset SERIAL] [--runtime manifest.json]   the window (--no-window: none)
 //   questlhsync-xr --dump                                                          list devices and origins, then poses
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <signal.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -19,6 +21,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -473,6 +476,53 @@ static bool g_st_have = false;
 static std::atomic<int> g_cmd{0}, g_cmd_seq{0}, g_rc{0};
 static std::atomic<bool> g_engine_done{false};
 
+// the status for other programs (src/tools/qlhs_ctl.py), as the SteamVR driver publishes it: QLHS_XR_SHM_FILE in the
+// data folder, under the same seqlock, and commands in through cmd/cmd_seq. A file of its own, so a SteamVR driver
+// running at the same time doesn't write over it
+class ExtStatus {
+ public:
+  void Open(const std::string &dir) {
+    int fd = open((dir + "/" QLHS_XR_SHM_FILE).c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    if (ftruncate(fd, sizeof(QlhsStatus)) == 0) {
+      void *m = mmap(nullptr, sizeof(QlhsStatus), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+      if (m != MAP_FAILED) {
+        p_ = (QlhsStatus *)m;
+        memset((void *)p_, 0, sizeof(QlhsStatus));
+      }
+    }
+    close(fd);
+  }
+  ~ExtStatus() {
+    if (!p_) return;
+    p_->state = QLHS_STARTING;  // gone: a reader sees it stop updating, and not a stale lock
+    munmap((void *)p_, sizeof(QlhsStatus));
+  }
+  void Write(const QlhsStatus &t) {
+    if (!p_) return;
+    __atomic_add_fetch(&p_->seq, 1, __ATOMIC_SEQ_CST);  // odd: writing
+    const size_t n = offsetof(QlhsStatus, cmd_seq);      // all but the command, which is the reader's
+    QlhsStatus c = t;
+    c.seq = p_->seq;
+    memcpy((void *)p_, &c, n);
+    __atomic_add_fetch(&p_->seq, 1, __ATOMIC_SEQ_CST);
+  }
+  // a command sent since the last call, else QLHS_CMD_NONE
+  int Command() {
+    if (!p_) return QLHS_CMD_NONE;
+    int s = __atomic_load_n(&p_->cmd_seq, __ATOMIC_SEQ_CST);
+    if (!init_) { init_ = true; seen_ = s; return QLHS_CMD_NONE; }
+    if (s == seen_) return QLHS_CMD_NONE;
+    seen_ = s;
+    return p_->cmd;
+  }
+
+ private:
+  QlhsStatus *p_ = nullptr;
+  int seen_ = 0;
+  bool init_ = false;
+};
+
 struct Options {
   std::vector<std::string> hosts;
   std::string preferred, runtime;
@@ -520,6 +570,8 @@ static void Engine(const Options &o) {
   bool said_wait = false, applied_any = false, recording = false, paused_ = false;
   Rig applied{};
   int cmd_seen = 0;
+  ExtStatus ext;
+  if (!dump) ext.Open(dir);
   std::string hmd_name;
   std::vector<std::string> pending_log;  // the page's log lines
 
@@ -618,6 +670,7 @@ static void Engine(const Options &o) {
       g_st = t;
       g_st_have = true;
     }
+    ext.Write(t);
   };
 
   while (!g_quit) {
@@ -626,13 +679,19 @@ static void Engine(const Options &o) {
       last_pub = now;
       publish(now, xr.ses != XR_NULL_HANDLE);
     }
+    int cmd = QLHS_CMD_NONE;
     if (int c = g_cmd_seq.load(); c != cmd_seen) {  // from the page's buttons
       cmd_seen = c;
-      switch (g_cmd.load()) {
+      cmd = g_cmd.load();
+    }
+    if (int c = ext.Command()) cmd = c;  // ... or from qlhs_ctl.py
+    if (cmd != QLHS_CMD_NONE) {
+      switch (cmd) {
         case QLHS_CMD_PAUSE: paused_ = true; sync.SetPaused(true); note("corrections paused"); break;
         case QLHS_CMD_RESUME: paused_ = false; sync.SetPaused(false); note("corrections resumed"); break;
         case QLHS_CMD_RECORD_ON: set_recording(true); break;
         case QLHS_CMD_RECORD_OFF: set_recording(false); break;
+        case QLHS_CMD_RECALIBRATE: sync.ForceRecalibrate(); break;  // it logs what it dropped
       }
     }
     if (!xr.ses) {
