@@ -26,11 +26,7 @@ if [ "$1" = "--stage" ]; then
   exit 0
 fi
 
-ENGINE=$(command -v docker || command -v podman) || { echo "docker or podman needed"; exit 1; }
-# rootless podman maps container uids onto host subuids, so -u's uid would have no write access to the mounted /src;
-# keep-id maps the builder onto its own host uid. Docker and rootful podman don't remap uids and need no flag.
-USERNS=""
-if [ "$(basename "$ENGINE")" = podman ] && [ "$(id -u)" -ne 0 ]; then USERNS="--userns=keep-id"; fi
+. scripts/engine.sh
 "$ENGINE" image inspect "$IMAGE" >/dev/null 2>&1 || "$ENGINE" pull "$IMAGE"
 [ -n "$QLHS_DRIVER_BUILT" ] || scripts/build_driver.sh
 rm -rf "$APP"
