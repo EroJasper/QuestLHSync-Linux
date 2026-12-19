@@ -347,7 +347,12 @@ static void RunReg(const char *action, const fs::path &dir) {
   }
 }
 // ---------------------------------------------------------------- GitHub releases
-static const char *RELEASES = "https://github.com/CreoleVR/QuestLHSync/releases";
+// this fork's releases (QuestLHSync-Linux), whose Linux packages carry its changes: CreoleVR/QuestLHSync's would put
+// the upstream driver back over them once upstream ships Linux packages. -DQLHS_RELEASES=... builds for another
+#ifndef QLHS_RELEASES
+#define QLHS_RELEASES "https://github.com/EroJasper/QuestLHSync-Linux/releases"
+#endif
+static const char *RELEASES = QLHS_RELEASES;
 
 // libcurl is the system's (opened when needed, so the AppImage carries neither it nor a TLS library)
 struct CurlApi {
